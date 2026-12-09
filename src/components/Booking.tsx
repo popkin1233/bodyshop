@@ -335,7 +335,7 @@ export function Booking() {
                       />
                       <span>
                         Согласен на обработку персональных данных согласно{' '}
-                        <a href="/privacy.html" target="_blank" className="text-ink underline decoration-line-2 underline-offset-4 hover:decoration-gold">
+                        <a href="privacy.html" target="_blank" className="text-ink underline decoration-line-2 underline-offset-4 hover:decoration-gold">
                           политике конфиденциальности
                         </a>
                       </span>

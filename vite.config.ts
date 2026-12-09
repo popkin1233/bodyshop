@@ -14,7 +14,7 @@ function preloadFonts(): Plugin {
           .filter((f) => /(geologica-cyrillic-shrp|onest-cyrillic-wght)-normal.*\.woff2$/.test(f))
           .map((f) => ({
             tag: 'link',
-            attrs: { rel: 'preload', href: `/${f}`, as: 'font', type: 'font/woff2', crossorigin: '' },
+            attrs: { rel: 'preload', href: `./${f}`, as: 'font', type: 'font/woff2', crossorigin: '' },
             injectTo: 'head' as const,
           }));
         return { html, tags };
@@ -25,5 +25,6 @@ function preloadFonts(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), preloadFonts()],
+  base: './',
   build: { target: 'es2022' },
 });

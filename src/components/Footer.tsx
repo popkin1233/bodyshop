@@ -68,7 +68,7 @@ export function Footer() {
           <p>© {new Date().getFullYear()} {site.brand.name}. Демонстрационный сайт.</p>
           <p className="md:text-center">{photoCredit}</p>
           <div className="flex items-center gap-6">
-            <a href="/privacy.html" className="link-draw hover:text-ink">Политика конфиденциальности</a>
+            <a href="privacy.html" className="link-draw hover:text-ink">Политика конфиденциальности</a>
             <a href="#top" onClick={go('top')} aria-label="Наверх" className="grid h-11 w-11 place-items-center border border-line-2 text-ink transition-colors hover:border-gold">
               <ArrowUp size={16} strokeWidth={1.5} />
             </a>
