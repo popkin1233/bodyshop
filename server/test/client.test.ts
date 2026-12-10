@@ -140,6 +140,18 @@ describe('клиентский бот', () => {
     expect(last('OWNER')).toContain('отказался');
   });
 
+  it('«Моей марки нет» — клиент пишет марку сам', async () => {
+    await text('client', ME, '📅 Записаться на ремонт');
+    await press('client', ME, 'cb:sv:body');
+    expect(JSON.stringify(sent('CLIENT').at(-1)?.body.reply_markup)).toContain('Моей марки нет');
+    await press('client', ME, 'cb:mkx');
+    expect(last('CLIENT')).toContain('Напишите марку');
+    await text('client', ME, 'Exeed');
+    expect(last('CLIENT')).toContain('Шаг 3 из 10');
+    const [u] = await db.query<{ make: string }>(`select state #>> '{d,make}' as make from telegram_users where bot = 'client' and tg_id = $1`, [ME]);
+    expect(u.make).toBe('Exeed');
+  });
+
   it('мои записи и отмена клиентом', async () => {
     const id = await bookViaBot();
     await text('client', ME, '🗂 Мои записи');

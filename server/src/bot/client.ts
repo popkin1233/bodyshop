@@ -242,7 +242,11 @@ async function ask(c: Ctx, d: Draft, prefix = '') {
       });
     case 'make':
       return say(c, `${p}<b>Шаг 2 из 10.</b> Марка автомобиля? Выберите или напишите.`, {
-        inline_keyboard: [...chunk(MAKES.map((mk) => ({ text: mk, callback_data: `cb:mk:${mk}` })), 3), backRow('service'), cancelRow],
+        inline_keyboard: [
+          ...chunk(MAKES.map((mk) => ({ text: mk, callback_data: `cb:mk:${mk}` })), 3),
+          [{ text: '✍️ Моей марки нет — напишу сам', callback_data: 'cb:mkx' }],
+          backRow('service'), cancelRow,
+        ],
       });
     case 'model':
       return say(c, `${p}<b>Шаг 3 из 10.</b> Модель? Напишите, например: <i>Rio</i>, <i>Camry</i>, <i>Vesta</i>.`, { inline_keyboard: [backRow('make'), cancelRow] });
@@ -426,6 +430,9 @@ async function bookingCallback(c: Ctx, cb: TgCallback, parts: string[]) {
   switch (act) {
     case 'sv': return bookingServices.some((s) => s.id === arg) ? go({ serviceId: arg, step: 'make' }) : answerCallback(c.token, cb.id);
     case 'mk': return go({ make: (arg ?? '').slice(0, 30), step: 'model' });
+    case 'mkx':
+      await answerCallback(c.token, cb.id);
+      return say(c, '✍️ Напишите марку автомобиля одним сообщением, например: <i>Exeed</i>, <i>Tank</i>, <i>Subaru</i>.', { inline_keyboard: [backRow('make'), cancelRow] });
     case 'yr': return go({ year: null, step: 'desc' });
     case 'ph':
       if (arg === 'clear') return go({ photos: [], albums: [], step: 'photos' }, 'Фото убраны.');
