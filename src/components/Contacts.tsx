@@ -1,6 +1,6 @@
 import { ArrowUpRight, MapPin, Phone, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { site } from '../content/site';
+import { site } from '@brand/site';
 import { SectionHead } from './ui/SectionHead';
 
 function WhatsAppIcon() {

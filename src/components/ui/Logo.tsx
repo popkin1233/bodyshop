@@ -1,4 +1,4 @@
-import { site } from '../../content/site';
+import { site } from '@brand/site';
 
 /** Временный знак: стилизованный профиль кузова + текстовый бренд */
 export function Logo({ compact = false }: { compact?: boolean }) {

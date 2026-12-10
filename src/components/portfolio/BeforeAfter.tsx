@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import type { PhotoKey } from '../../content/media';
+import type { PhotoKey } from '@brand/media';
 import { Picture } from '../ui/Picture';
 
 type Props = { before: PhotoKey; after: PhotoKey; label: string; className?: string };

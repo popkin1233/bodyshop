@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef } from 'react';
-import type { PhotoKey } from '../../content/media';
+import type { PhotoKey } from '@brand/media';
 import { lockScroll } from '../../lib/scroll';
 import { Picture } from '../ui/Picture';
 

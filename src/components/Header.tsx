@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { site } from '../content/site';
+import { site } from '@brand/site';
 import { lockScroll, scrollToId } from '../lib/scroll';
 import { Logo } from './ui/Logo';
 

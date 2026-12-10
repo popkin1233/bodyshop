@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { heroFacts } from '../content/advantages';
-import { site } from '../content/site';
+import { heroFacts } from '@brand/advantages';
+import { site } from '@brand/site';
 import { scrollToId } from '../lib/scroll';
 import { Picture } from './ui/Picture';
 
@@ -36,7 +36,7 @@ export function Hero() {
         className="absolute inset-0 -z-10"
         style={{
           background:
-            'linear-gradient(90deg, rgb(12 12 13 / .94) 0%, rgb(12 12 13 / .78) 38%, rgb(12 12 13 / .2) 72%, rgb(12 12 13 / .35) 100%), linear-gradient(0deg, rgb(12 12 13) 0%, rgb(12 12 13 / 0) 32%)',
+            'linear-gradient(90deg, color-mix(in srgb, var(--color-bg) 94%, transparent) 0%, color-mix(in srgb, var(--color-bg) 78%, transparent) 38%, color-mix(in srgb, var(--color-bg) 20%, transparent) 72%, color-mix(in srgb, var(--color-bg) 35%, transparent) 100%), linear-gradient(0deg, var(--color-bg) 0%, color-mix(in srgb, var(--color-bg) 0%, transparent) 32%)',
         }}
       />
       {/* Красный отсвет фонаря — единственный «цветной» акцент первого экрана */}

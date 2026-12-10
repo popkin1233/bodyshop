@@ -1,8 +1,8 @@
 import { Expand } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
-import { works, workCategories, type Work, type WorkCategory } from '../../content/portfolio';
-import { site } from '../../content/site';
+import { works, workCategories, type Work, type WorkCategory } from '@brand/portfolio';
+import { site } from '@brand/site';
 import { Picture } from '../ui/Picture';
 import { SectionHead } from '../ui/SectionHead';
 import { BeforeAfter } from './BeforeAfter';

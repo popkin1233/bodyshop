@@ -1,4 +1,4 @@
-import { photos, type PhotoKey } from '../../content/media';
+import { photos, type PhotoKey } from '@brand/media';
 
 type Props = {
   name: PhotoKey;

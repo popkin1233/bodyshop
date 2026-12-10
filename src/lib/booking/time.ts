@@ -1,4 +1,4 @@
-import { schedule } from '../../content/schedule';
+import { schedule } from '@brand/schedule';
 import type { HM, ISODate } from './types';
 
 export const pad = (n: number) => String(n).padStart(2, '0');

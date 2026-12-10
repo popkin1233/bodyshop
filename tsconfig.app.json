@@ -20,7 +20,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+    /* Конфиг бренда — общий для сайта и сервера */
+    "paths": { "@brand/*": ["./brand/*"] }
   },
-  "include": ["src"]
+  "include": ["src", "brand"]
 }

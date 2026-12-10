@@ -1,8 +1,8 @@
 import { ArrowRight, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
-import { priceGroups, priceNote } from '../content/prices';
-import { site } from '../content/site';
+import { priceGroups, priceNote } from '@brand/prices';
+import { site } from '@brand/site';
 import { fromRub, plural, rub } from '../lib/format';
 import { requestBooking } from '../lib/intent';
 import { SectionHead } from './ui/SectionHead';

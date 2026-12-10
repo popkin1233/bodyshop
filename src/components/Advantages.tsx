@@ -1,5 +1,5 @@
-import { advantages } from '../content/advantages';
-import { site } from '../content/site';
+import { advantages } from '@brand/advantages';
+import { site } from '@brand/site';
 import { Picture } from './ui/Picture';
 import { SectionHead } from './ui/SectionHead';
 

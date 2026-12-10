@@ -1,32 +1,6 @@
-@import '@fontsource-variable/geologica/shrp.css';
-@import '@fontsource-variable/onest/index.css';
-@import '@fontsource-variable/jetbrains-mono/index.css';
 @import 'tailwindcss';
+@import '../brand/theme.css';
 
-/* ───────────── Дизайн-токены ───────────── */
-@theme {
-  --color-bg: #0c0c0d;
-  --color-bg-2: #111113;
-  --color-surface: #17171a;
-  --color-surface-2: #1e1e22;
-  --color-line: rgb(237 233 226 / 0.09);
-  --color-line-2: rgb(237 233 226 / 0.18);
-  --color-ink: #ede9e2;
-  --color-ink-2: #a9a49b;
-  --color-ink-3: #8a857d;
-  --color-red: #d3202f;
-  --color-red-hi: #e8384a;
-  --color-red-deep: #6f0f18;
-  --color-gold: #c8a15a;
-  --color-gold-hi: #e2c07d;
-  --color-gold-dim: rgb(200 161 90 / 0.16);
-
-  --font-display: 'Geologica Variable', 'Onest Variable', system-ui, sans-serif;
-  --font-sans: 'Onest Variable', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
-
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-}
 
 :root {
   --gutter: clamp(16px, 4vw, 56px);
@@ -124,7 +98,7 @@ body {
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--color-gold);
-    border: 1px dashed rgb(200 161 90 / 0.5);
+    border: 1px dashed color-mix(in srgb, var(--color-gold) 50%, transparent);
     padding: 1px 6px;
     border-radius: 2px;
     white-space: nowrap;
@@ -168,7 +142,7 @@ body {
   .btn-ghost {
     color: var(--color-ink);
     border: 1px solid var(--color-line-2);
-    background: rgb(12 12 13 / 0.35);
+    background: color-mix(in srgb, var(--color-bg) 35%, transparent);
     backdrop-filter: blur(8px);
   }
   .btn-ghost:hover { border-color: var(--color-gold); color: var(--color-gold-hi); }
@@ -236,8 +210,8 @@ body {
   /* Чертёжная сетка */
   .blueprint-grid {
     background-image:
-      linear-gradient(rgb(237 233 226 / 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(237 233 226 / 0.035) 1px, transparent 1px);
+      linear-gradient(color-mix(in srgb, var(--color-ink) 3.5%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--color-ink) 3.5%, transparent) 1px, transparent 1px);
     background-size: 32px 32px;
     background-position: center;
   }
@@ -259,10 +233,10 @@ body {
 }
 
 /* ───────────── Схема автомобиля ───────────── */
-.car-body { fill: rgb(237 233 226 / 0.02); stroke: rgb(237 233 226 / 0.22); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.car-body { fill: color-mix(in srgb, var(--color-ink) 2%, transparent); stroke: color-mix(in srgb, var(--color-ink) 22%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .car-part {
-  fill: rgb(237 233 226 / 0.03);
-  stroke: rgb(237 233 226 / 0.42);
+  fill: color-mix(in srgb, var(--color-ink) 3%, transparent);
+  stroke: color-mix(in srgb, var(--color-ink) 42%, transparent);
   stroke-width: 1.1;
   vector-effect: non-scaling-stroke;
   stroke-linejoin: round;
@@ -271,14 +245,14 @@ body {
   outline: none;
 }
 .car-part[data-kind='glass'] { fill: rgb(150 170 190 / 0.08); }
-.car-part:hover, .car-part:focus-visible { fill: rgb(200 161 90 / 0.18); stroke: var(--color-gold); }
+.car-part:hover, .car-part:focus-visible { fill: color-mix(in srgb, var(--color-gold) 18%, transparent); stroke: var(--color-gold); }
 .car-part:focus-visible { stroke-width: 2; }
-.car-part[aria-pressed='true'] { fill: rgb(211 32 47 / 0.34); stroke: var(--color-red-hi); stroke-width: 1.8; }
-.car-tire { fill: #0a0a0b; stroke: rgb(237 233 226 / 0.28); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.car-rim { fill: none; stroke: rgb(237 233 226 / 0.3); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.car-detail { fill: rgb(237 233 226 / 0.04); stroke: rgb(237 233 226 / 0.3); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
-.car-detail-line { stroke: rgb(237 233 226 / 0.35); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
-.car-dim line { stroke: rgb(200 161 90 / 0.45); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.car-part[aria-pressed='true'] { fill: color-mix(in srgb, var(--color-red) 34%, transparent); stroke: var(--color-red-hi); stroke-width: 1.8; }
+.car-tire { fill: var(--color-bg); stroke: color-mix(in srgb, var(--color-ink) 28%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.car-rim { fill: none; stroke: color-mix(in srgb, var(--color-ink) 30%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.car-detail { fill: color-mix(in srgb, var(--color-ink) 4%, transparent); stroke: color-mix(in srgb, var(--color-ink) 30%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.car-detail-line { stroke: color-mix(in srgb, var(--color-ink) 35%, transparent); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.car-dim line { stroke: color-mix(in srgb, var(--color-gold) 45%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .car-dim text, .car-dim-sub { font-family: var(--font-mono); font-size: 13px; fill: var(--color-gold); letter-spacing: .06em; }
 .car-dim-sub { fill: var(--color-ink-3); font-size: 11px; }
 .car-callout { font-family: var(--font-mono); font-size: 15px; fill: var(--color-ink); letter-spacing: .03em; }

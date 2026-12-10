@@ -1,4 +1,4 @@
-import { schedule } from '../../content/schedule';
+import { schedule } from '@brand/schedule';
 import { addDays, dayTimes, isPast, toISODate } from './time';
 import type { BookingAdapter, BookingRequest, BookingResult, DayInfo, ISODate, Slot } from './types';
 

@@ -1,3 +1,25 @@
+import { schedule } from './schedule';
+
+/** Часы работы для сайта — считаются из расписания (brand/schedule.ts), чтобы не расходились с записью */
+function hoursFromSchedule() {
+  const names = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  const full: Record<string, string> = { Сб: 'Суббота', Вс: 'Воскресенье' };
+  const pad = (h: number) => `${String(h).padStart(2, '0')}:00`;
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const groups: { from: number; to: number; key: string }[] = [];
+  for (const d of order) {
+    const h = schedule.hours[d];
+    const key = h ? `${pad(h.from)} — ${pad(h.to)}` : 'выходной';
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.to = d;
+    else groups.push({ from: d, to: d, key });
+  }
+  return groups.map((g) => ({
+    days: g.from === g.to ? (full[names[g.from]] ?? names[g.from]) : `${names[g.from]} — ${names[g.to]}`,
+    time: g.key,
+  }));
+}
+
 /**
  * Бренд, контакты и навигация.
  * ДЕМО: всё ниже — временные значения. Для реального клиента меняется только этот файл.
@@ -23,11 +45,8 @@ export const site = {
     addressNote: 'Въезд со стороны шлагбаума, бокс 3',
     /** Центр карты: долгота, широта */
     map: { lon: 37.6176, lat: 55.7558, zoom: 12 },
-    hours: [
-      { days: 'Пн — Пт', time: '09:00 — 20:00' },
-      { days: 'Суббота', time: '10:00 — 18:00' },
-      { days: 'Воскресенье', time: 'выходной' },
-    ],
+    /** Не редактировать: берётся из brand/schedule.ts */
+    hours: hoursFromSchedule(),
   },
   socials: [
     { label: 'Telegram', href: 'https://t.me/' },
@@ -46,6 +65,14 @@ export const site = {
     title: 'Кузовной ремонт, сварка и покраска автомобилей — Кузовной цех',
     description:
       'Кузовной ремонт после ДТП, аргонная сварка и сварка алюминия, покраска, замена стёкол и установка обвеса. Онлайн-запись на осмотр.',
+    /** Заголовок и текст карточки при отправке ссылки в мессенджер */
+    shareTitle: 'Кузовной ремонт, сварка и покраска автомобилей',
+    shareDescription: 'Ремонт, после которого не видно ремонта. Онлайн-запись на осмотр и расчёт стоимости.',
+    /** Цвет панели браузера на телефоне — как фон сайта (brand/theme.css, --color-bg) */
+    themeColor: '#0c0c0d',
+    /** Тип организации для поисковиков (schema.org) */
+    schemaType: 'AutoBodyShop',
+    streetAddress: 'Промышленная улица',
   },
 } as const;
 

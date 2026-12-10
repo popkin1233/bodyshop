@@ -1,10 +1,10 @@
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { partById } from '../content/parts';
-import { schedule } from '../content/schedule';
-import { bookingServices } from '../content/services';
-import { site } from '../content/site';
+import { partById } from '@brand/parts';
+import { schedule } from '@brand/schedule';
+import { bookingServices } from '@brand/services';
+import { site } from '@brand/site';
 import {
   booking, humanDate, monthShort, weekdayShort, fromISODate,
   type DayInfo, type HM, type ISODate, type Slot,
@@ -219,7 +219,7 @@ export function Booking() {
               aside={
                 <span className="flex flex-wrap gap-x-4 gap-y-1">
                   <Key className="border-line-2" label="свободно" />
-                  <Key className="border-line bg-[repeating-linear-gradient(135deg,transparent_0_3px,rgb(237_233_226/.12)_3px_4px)]" label="занято" />
+                  <Key className="border-line bg-[repeating-linear-gradient(135deg,transparent_0_3px,color-mix(in_srgb,var(--color-ink)_12%,transparent)_3px_4px)]" label="занято" />
                   <Key className="border-red bg-red" label="выбрано" />
                 </span>
               }
@@ -249,7 +249,7 @@ export function Booking() {
                         sel
                           ? 'border-red bg-red text-white'
                           : s.status === 'busy'
-                            ? 'cursor-not-allowed border-line bg-[repeating-linear-gradient(135deg,transparent_0_5px,rgb(237_233_226/.07)_5px_6px)] text-ink-3/70 line-through'
+                            ? 'cursor-not-allowed border-line bg-[repeating-linear-gradient(135deg,transparent_0_5px,color-mix(in_srgb,var(--color-ink)_7%,transparent)_5px_6px)] text-ink-3/70 line-through'
                             : s.status === 'past'
                               ? 'cursor-not-allowed border-line/60 text-ink-3/40'
                               : 'border-line-2 hover:border-gold hover:text-gold-hi'

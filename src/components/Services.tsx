@@ -1,7 +1,7 @@
 import { ArrowRight, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
-import { services } from '../content/services';
+import { services } from '@brand/services';
 import { fromRub } from '../lib/format';
 import { requestBooking } from '../lib/intent';
 import { Picture } from './ui/Picture';

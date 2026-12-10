@@ -1,8 +1,8 @@
 import { ArrowRight, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { kindWorks, partById, type Part } from '../../content/parts';
-import { site } from '../../content/site';
+import { kindWorks, partById, type Part } from '@brand/parts';
+import { site } from '@brand/site';
 import { fromRub } from '../../lib/format';
 import { requestBooking } from '../../lib/intent';
 import { lockScroll } from '../../lib/scroll';

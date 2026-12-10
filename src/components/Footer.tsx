@@ -1,6 +1,6 @@
 import { ArrowUp } from 'lucide-react';
-import { photoCredit } from '../content/media';
-import { site } from '../content/site';
+import { photoCredit } from '@brand/media';
+import { site } from '@brand/site';
 import { scrollToId } from '../lib/scroll';
 import { Logo } from './ui/Logo';
 
@@ -60,7 +60,7 @@ export function Footer() {
         </div>
 
         {/* Типографический момент: название на всю ширину */}
-        <p aria-hidden className="display mt-20 select-none whitespace-nowrap text-[clamp(3rem,13.2vw,12.5rem)] leading-[0.8] text-transparent [-webkit-text-stroke:1px_rgb(237_233_226/0.16)]">
+        <p aria-hidden className="display mt-20 select-none whitespace-nowrap text-[clamp(3rem,13.2vw,12.5rem)] leading-[0.8] text-transparent [-webkit-text-stroke:1px_color-mix(in_srgb,var(--color-ink)_16%,transparent)]">
           {site.brand.name}
         </p>
 
