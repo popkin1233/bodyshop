@@ -6,14 +6,15 @@ export interface Env {
   OWNER_BOT_TOKEN?: string;
   /** Токен клиентского бота — секрет */
   CLIENT_BOT_TOKEN?: string;
-  /** Telegram ID владельцев через запятую — секрет */
+  /** Telegram ID владельцев через запятую */
   OWNER_IDS?: string;
-  /** Случайная строка для проверки, что вебхук пришёл от Telegram — секрет */
-  WEBHOOK_SECRET?: string;
   /** Код демо-доступа к боту владельца — секрет */
   DEMO_CODE?: string;
   ALLOWED_ORIGINS?: string;
   CLIENT_BOT_USERNAME?: string;
+  OWNER_BOT_USERNAME?: string;
+  /** Публичный адрес сервера (https://…workers.dev) — для вебхуков */
+  PUBLIC_URL?: string;
 }
 
 export const ownerIdsFromEnv = (env: Env) =>

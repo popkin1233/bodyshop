@@ -21,7 +21,7 @@ function hoursFromSchedule() {
 }
 
 /** Username клиентского Telegram-бота без @. Пусто — кнопки «через Telegram» на сайте скрыты. */
-const clientBot = '';
+const clientBot = 'kuzovnoy_tseh_demo_bot';
 
 /** Ссылка на клиентского бота; from — откуда пришёл человек (видно в статистике бота) */
 export const telegramBotLink = (from: string) => (clientBot ? `https://t.me/${clientBot}?start=${from}` : null);
@@ -55,7 +55,7 @@ export const site = {
     hours: hoursFromSchedule(),
   },
   socials: [
-    { label: 'Telegram', href: 'https://t.me/' },
+    { label: 'Telegram', href: telegramBotLink('footer') ?? 'https://t.me/' },
     { label: 'ВКонтакте', href: 'https://vk.com/' },
     { label: 'WhatsApp', href: 'https://wa.me/79000000000' },
   ],

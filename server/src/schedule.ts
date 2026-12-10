@@ -10,6 +10,12 @@ export type Settings = {
   daysAhead: number;
   holdWorkingHours: number;
   reminderTime: HM;
+  /** Утренняя сводка записей владельцу за час до открытия */
+  digestEnabled: boolean;
+  /** Напоминание клиенту накануне визита */
+  remindersEnabled: boolean;
+  /** Уведомления владельцу без звука с 21:00 до 8:00 */
+  quietNight: boolean;
 };
 
 export const defaultSettings = (): Settings => ({
@@ -19,7 +25,25 @@ export const defaultSettings = (): Settings => ({
   daysAhead: brandSchedule.daysAhead,
   holdWorkingHours: brandSchedule.holdWorkingHours,
   reminderTime: brandSchedule.reminderTime,
+  digestEnabled: true,
+  remindersEnabled: true,
+  quietNight: true,
 });
+
+export async function saveSetting(db: Db, key: keyof Settings | string, value: unknown) {
+  await db.query(
+    `insert into settings (key, value, updated_at) values ($1, $2, now())
+     on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    [key, JSON.stringify(value)],
+  );
+}
+
+/** Сейчас ночь — уведомления владельцу без звука */
+export function isQuiet(s: Settings, now: Date) {
+  if (!s.quietNight) return false;
+  const m = zoned(now, s.timezone).minutes;
+  return m >= 21 * 60 || m < 8 * 60;
+}
 
 export async function loadSettings(db: Db): Promise<Settings> {
   const rows = await db.query<{ key: string; value: unknown }>('select key, value from settings');
@@ -73,19 +97,20 @@ export function dayTimes(h: Hours, slotMinutes: number): HM[] {
   return out;
 }
 
-/** Активные занятые окна (неистёкшая бронь, подтверждённая запись, ручная блокировка) */
+/** Активные занятые интервалы (неистёкшая бронь, подтверждённая запись, ручная блокировка), в минутах */
 async function busyMap(db: Db, from: ISODate, to: ISODate) {
-  const rows = await db.query<{ d: ISODate; t: HM }>(
-    `select slot_date::text as d, to_char(slot_time, 'HH24:MI') as t
+  const rows = await db.query<{ d: ISODate; t: HM; dur: number }>(
+    `select slot_date::text as d, to_char(slot_time, 'HH24:MI') as t, duration_min as dur
        from appointments
       where slot_date between $1 and $2
         and (status = 'CONFIRMED' or (status = 'HOLD' and hold_until > now()))`,
     [from, to],
   );
-  const m = new Map<ISODate, Set<HM>>();
+  const m = new Map<ISODate, { start: number; end: number }[]>();
   for (const r of rows) {
-    if (!m.has(r.d)) m.set(r.d, new Set());
-    m.get(r.d)!.add(r.t);
+    if (!m.has(r.d)) m.set(r.d, []);
+    const start = hmToMin(r.t);
+    m.get(r.d)!.push({ start, end: start + Number(r.dur) });
   }
   return m;
 }
@@ -111,7 +136,9 @@ export function slotsFor(cal: Calendar, date: ISODate, now: Date): Slot[] {
   return times.map((time) => {
     const start = toInstant(date, hmToMin(time), s.timezone).getTime();
     if (start - now.getTime() < s.leadMinutes * 60_000) return { time, status: 'past' as const };
-    return { time, status: busy?.has(time) ? ('busy' as const) : ('free' as const) };
+    const a = hmToMin(time);
+    const taken = busy?.some((b) => b.start < a + s.slotMinutes && a < b.end);
+    return { time, status: taken ? ('busy' as const) : ('free' as const) };
   });
 }
 

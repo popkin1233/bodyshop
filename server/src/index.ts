@@ -2,13 +2,17 @@ import { corsHeaders, getSlots, postBooking } from './api.ts';
 import { neonDb, type Db } from './db.ts';
 import type { Env } from './env.ts';
 import { log } from './log.ts';
-import { processOutbox } from './outbox.ts';
+import { handleWebhook } from './bot/webhook.ts';
+import { ensureBotsSetup } from './bot/setup.ts';
+import { dailyJobs, processOutbox } from './outbox.ts';
 
 /**
  * Точка входа сервера.
  *   GET  /api/health      — проверка, что сервер жив и видит базу
  *   GET  /api/slots       — свободные окна
  *   POST /api/bookings    — заявка с сайта
+ *   POST /tg/owner        — события бота владельца (вебхук Telegram)
+ *   POST /tg/client       — события клиентского бота
  *   cron раз в минуту     — снять просроченные брони, дослать уведомления
  */
 export default {
@@ -43,13 +47,17 @@ async function route(req: Request, url: URL, db: Db, env: Env, ctx: ExecutionCon
   }
   if (req.method === 'GET' && p === '/api/slots') return getSlots(req, db);
   if (req.method === 'POST' && p === '/api/bookings') return postBooking(req, db, env, ctx);
+  if (req.method === 'POST' && p === '/tg/owner') return handleWebhook(req, db, env, 'owner');
+  if (req.method === 'POST' && p === '/tg/client') return handleWebhook(req, db, env, 'client');
   return new Response('Not found', { status: 404 });
 }
 
 /** Плановая задача: раз в минуту */
 export async function tick(db: Db, env: Env) {
   try {
+    await ensureBotsSetup(db, env);
     await db.query('select expire_holds()');
+    await dailyJobs(db, env, new Date());
     await processOutbox(db, env, { limit: 30 });
     await processOutbox(db, env, { limit: 30 });
     // Чистка служебных таблиц

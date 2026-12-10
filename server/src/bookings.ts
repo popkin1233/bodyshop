@@ -65,11 +65,12 @@ export async function createBooking(db: Db, input: BookingInput, extra: Extra, n
 
   try {
     const rows = await db.query<{ id: string }>(
-      `select create_booking($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14::time, $15::timestamptz, $16, $17)::text as id`,
+      `select create_booking($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::date, $14::time, $15::timestamptz, $16, $17, $18)::text as id`,
       [
         extra.source, input.name, phoneDigits(input.phone), extra.tgId ?? null, extra.tgUsername ?? null,
         input.serviceId, input.partId || null, input.car, extra.carMake ?? null, extra.carModel ?? null, extra.carYear ?? null,
         input.comment || null, input.date, input.time, hold.toISOString(), token, extra.ip ?? null,
+        cal.settings.slotMinutes,
       ],
     );
     return { ok: true, id: Number(rows[0].id), linkToken: token };

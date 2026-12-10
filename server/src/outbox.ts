@@ -4,9 +4,11 @@ import type { Db } from './db.ts';
 import type { Env } from './env.ts';
 import { log } from './log.ts';
 import { getRequest, ownerCard, ownerCardKeyboard } from './requests.ts';
-import { loadSettings } from './schedule.ts';
+import { refreshCards } from './actions.ts';
+import { hoursFor, isQuiet, loadOverrides, loadSettings, loadWeek } from './schedule.ts';
+import { roleOf } from './tgusers.ts';
 import { sendMessage, sendPhotos, TgError, type InlineKeyboard } from './telegram.ts';
-import { humanDate } from './time.ts';
+import { addDays, hmToMin, humanDate, zoned } from './time.ts';
 
 /**
  * Очередь уведомлений. Каждое уведомление сначала пишется в таблицу outbox,
@@ -84,8 +86,12 @@ async function handle(db: Db, env: Env, job: Job) {
       return sendOwnerCard(db, env, Number(p.request_id), Number(p.chat_id), job.id);
     case 'request_expired':
       return requestExpired(db, env, Number(p.request_id));
-    case 'owner_text':
-      return void (await sendMessage(ownerToken(env), Number(p.chat_id), String(p.text), p.keyboard as InlineKeyboard | undefined));
+    case 'owner_text': {
+      const quiet = isQuiet(await loadSettings(db), new Date());
+      return void (await sendMessage(ownerToken(env), Number(p.chat_id), String(p.text), p.keyboard as InlineKeyboard | undefined, { silent: quiet }));
+    }
+    case 'client_status':
+      return clientStatus(db, env, Number(p.request_id), String(p.event));
     case 'client_text':
       return void (await sendMessage(clientToken(env), Number(p.tg_id), String(p.text), p.keyboard as InlineKeyboard | undefined));
     default:
@@ -123,12 +129,16 @@ async function sendOwnerCard(db: Db, env: Env, requestId: number, chatId: number
        from request_photos where request_id = $1 order by id limit 10`,
     [requestId],
   );
+  const settings = await loadSettings(db);
+  const silent = isQuiet(settings, new Date());
+  const mask = (await roleOf(db, env, chatId)) === 'demo' && r.client.tgId !== chatId;
   const ready = photos.filter((ph) => ph.owner_file_id || ph.b64);
   if (ready.length) {
     const ids = await sendPhotos(
       token, chatId,
       ready.map((ph) => (ph.owner_file_id ? { fileId: ph.owner_file_id } : { bytes: fromBase64(ph.b64!), mime: ph.mime })),
       `📷 Фото к заявке №${requestId}`,
+      { silent },
     );
     for (let i = 0; i < ready.length; i++) {
       if (!ready[i].owner_file_id && ids[i]) {
@@ -137,8 +147,7 @@ async function sendOwnerCard(db: Db, env: Env, requestId: number, chatId: number
     }
   }
 
-  const settings = await loadSettings(db);
-  const msg = await sendMessage(token, chatId, ownerCard(r, settings.timezone), ownerCardKeyboard(r));
+  const msg = await sendMessage(token, chatId, ownerCard(r, settings.timezone, { mask }), ownerCardKeyboard(r), { silent });
   await db.query(
     `insert into owner_cards (request_id, chat_id, message_id) values ($1, $2, $3)
      on conflict (request_id, chat_id) do update set message_id = excluded.message_id`,
@@ -159,9 +168,10 @@ async function requestExpired(db: Db, env: Env, requestId: number) {
   const r = await getRequest(db, requestId);
   if (!r) return;
   const when = `${humanDate(r.date)}, ${r.time}`;
+  await refreshCards(db, env, requestId);
   await fanOutToOwners(db, env, 'owner_text', {
     request_id: requestId,
-    text: `⌛️ Бронь по заявке №${requestId} истекла — окно ${when} снова свободно.\nКлиент: ${r.client.name}, ${r.client.phone}`,
+    text: `⌛️ Бронь по заявке №${requestId} истекла — окно ${when} снова свободно.\nЕсли ещё не поздно, нажмите «Подтвердить всё равно» в карточке заявки.`,
   });
   if (r.client.tgId && env.CLIENT_BOT_TOKEN) {
     await enqueue(db, 'client_text', {
@@ -169,5 +179,99 @@ async function requestExpired(db: Db, env: Env, requestId: number) {
       tg_id: r.client.tgId,
       text: `К сожалению, мастер не успел подтвердить заявку №${requestId} на ${when}. Выберите другое время — мы постараемся ответить быстрее.`,
     });
+  }
+}
+
+/** Сообщить клиенту о решении мастера (только если клиент в Telegram) */
+async function clientStatus(db: Db, env: Env, requestId: number, event: string) {
+  const r = await getRequest(db, requestId);
+  if (!r?.client.tgId || !env.CLIENT_BOT_TOKEN) return;
+  const when = (d: string, t: string) => `<b>${humanDate(d)}, ${t}</b>`;
+  const n = `№${requestId}`;
+  let text: string;
+  let keyboard: InlineKeyboard | undefined;
+  switch (event) {
+    case 'confirmed':
+      text = `✅ Запись ${n} подтверждена!\n\nЖдём вас ${when(r.date, r.time)}.\nАдрес и маршрут — в разделе «Связаться с мастером». Накануне пришлём напоминание.`;
+      keyboard = { inline_keyboard: [[{ text: 'Не смогу приехать', callback_data: `cl:cx:${requestId}` }]] };
+      break;
+    case 'rejected':
+      text = `К сожалению, мастер не может принять заявку ${n}.${r.rejectReason ? `\nПричина: ${r.rejectReason.replace(/</g, '&lt;')}` : ''}\n\nВы можете выбрать другое время или задать вопрос — просто напишите сюда.`;
+      keyboard = { inline_keyboard: [[{ text: '📅 Записаться на другое время', callback_data: 'cl:book' }]] };
+      break;
+    case 'proposed':
+      if (!r.proposedDate || !r.proposedTime) return;
+      text = `🕒 По заявке ${n} мастер предлагает другое время: ${when(r.proposedDate, r.proposedTime)}.\n\nПодходит?`;
+      keyboard = {
+        inline_keyboard: [
+          [{ text: '✅ Подходит', callback_data: `cl:acc:${requestId}` }, { text: '❌ Не подходит', callback_data: `cl:dec:${requestId}` }],
+        ],
+      };
+      break;
+    case 'moved':
+      text = `🕒 Запись ${n} перенесена на ${when(r.date, r.time)}.\nЕсли это время не подходит — напишите нам сюда.`;
+      break;
+    case 'cancelled':
+      text = `Запись ${n} на ${when(r.date, r.time)} отменена мастером. Если это неожиданно — напишите нам сюда, разберёмся.`;
+      keyboard = { inline_keyboard: [[{ text: '📅 Записаться заново', callback_data: 'cl:book' }]] };
+      break;
+    default:
+      return;
+  }
+  await sendMessage(clientToken(env), r.client.tgId, text, keyboard);
+}
+
+/** Утренняя сводка владельцу и напоминания клиентам накануне — вызывается плановой задачей */
+export async function dailyJobs(db: Db, env: Env, now: Date) {
+  const s = await loadSettings(db);
+  const z = zoned(now, s.timezone);
+  const week = await loadWeek(db);
+  const overrides = await loadOverrides(db, z.date, z.date);
+  const hours = hoursFor(z.date, week, overrides);
+
+  // Сводка: за час до открытия, раз в день
+  if (s.digestEnabled && hours && z.minutes >= hours.open - 60 && z.minutes < hours.close) {
+    const done = await db.query(
+      `insert into settings (key, value) values ('lastDigest', to_jsonb($1::text))
+       on conflict (key) do update set value = excluded.value, updated_at = now()
+       where settings.value #>> '{}' is distinct from $1
+       returning 1`,
+      [z.date],
+    );
+    if (done.length) {
+      const rows = await db.query<{ t: string; name: string; id: string }>(
+        `select to_char(r.slot_time, 'HH24:MI') as t, c.name, r.id::text from requests r join clients c on c.id = r.client_id
+          where r.status = 'CONFIRMED' and r.slot_date = $1 order by r.slot_time`,
+        [z.date],
+      );
+      const [{ n }] = await db.query<{ n: number }>(`select count(*)::int as n from requests where status in ('NEW', 'PENDING')`);
+      const list = rows.length ? rows.map((x) => `${x.t} · ${x.name.replace(/</g, '&lt;')} (№${x.id})`).join('\n') : 'Записей нет.';
+      await fanOutToOwners(db, env, 'owner_text', {
+        text: `☀️ <b>Доброе утро! Сегодня, ${humanDate(z.date)}</b>\n\n${list}${n ? `\n\n🆕 Ждут решения: ${n}` : ''}`,
+      });
+    }
+  }
+
+  // Напоминания клиентам: в reminderTime о записях на завтра
+  if (s.remindersEnabled && env.CLIENT_BOT_TOKEN) {
+    if (z.minutes >= hmToMin(s.reminderTime)) {
+      const tomorrow = addDays(z.date, 1);
+      const due = await db.query<{ id: string; tg: string; t: string }>(
+        `update requests r set reminded_at = now()
+           from clients c
+          where c.id = r.client_id and c.tg_user_id is not null
+            and r.status = 'CONFIRMED' and r.slot_date = $1 and r.reminded_at is null
+          returning r.id::text, c.tg_user_id::text as tg, to_char(r.slot_time, 'HH24:MI') as t`,
+        [tomorrow],
+      );
+      for (const d of due) {
+        await enqueue(db, 'client_text', {
+          request_id: Number(d.id),
+          tg_id: Number(d.tg),
+          text: `🔔 Напоминаем: завтра, ${humanDate(tomorrow)}, в <b>${d.t}</b> ждём вас в мастерской (запись №${d.id}).`,
+          keyboard: { inline_keyboard: [[{ text: 'Не смогу приехать', callback_data: `cl:cx:${d.id}` }]] },
+        });
+      }
+    }
   }
 }

@@ -13,7 +13,12 @@
   "vars": {
     // С каких адресов сайт может обращаться к серверу (через запятую)
     "ALLOWED_ORIGINS": "https://popkin1233.github.io,http://localhost:5180,http://localhost:5181",
-    // Username клиентского бота без @ — для ссылок «получать статус в Telegram»
-    "CLIENT_BOT_USERNAME": ""
+    // Username ботов без @
+    "CLIENT_BOT_USERNAME": "kuzovnoy_tseh_demo_bot",
+    "OWNER_BOT_USERNAME": "kuzovnoy_tseh_master_bot",
+    // Telegram ID владельцев через запятую (не секрет: без токена бота ID ничего не даёт)
+    "OWNER_IDS": "645223173",
+    // Публичный адрес сервера — по нему боты сами настраивают вебхуки
+    "PUBLIC_URL": "https://bodyshop-api.rej88939.workers.dev"
   }
 }

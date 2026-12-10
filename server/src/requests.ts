@@ -24,6 +24,8 @@ export type RequestView = {
   createdAt: string;
   client: { id: number; name: string; phone: string; tgId: number | null; tgUsername: string | null };
   photos: number;
+  rejectReason: string | null;
+  cancelReason: string | null;
 };
 
 export async function getRequest(db: Db, id: number): Promise<RequestView | null> {
@@ -31,7 +33,7 @@ export async function getRequest(db: Db, id: number): Promise<RequestView | null
     `select r.id::text, r.status, r.source, r.service_id, r.part_id, r.car, r.description,
             r.slot_date::text as slot_date, to_char(r.slot_time, 'HH24:MI') as slot_time,
             r.proposed_date::text as proposed_date, to_char(r.proposed_time, 'HH24:MI') as proposed_time,
-            r.created_at::text as created_at,
+            r.created_at::text as created_at, r.reject_reason, r.cancel_reason,
             c.id::text as client_id, c.name, c.phone, c.tg_user_id::text as tg_id, c.tg_username,
             (select a.hold_until::text from appointments a
               where a.request_id = r.id and a.status = 'HOLD' order by a.id desc limit 1) as hold_until,
@@ -64,6 +66,8 @@ export async function getRequest(db: Db, id: number): Promise<RequestView | null
       tgUsername: r.tg_username,
     },
     photos: Number(r.photos),
+    rejectReason: r.reject_reason,
+    cancelReason: r.cancel_reason,
   };
 }
 
@@ -83,25 +87,31 @@ const STATUS_LABEL: Record<RequestStatus, string> = {
   COMPLETED: '🏁 Выполнена',
 };
 
+/** Скрыть середину номера (для демо-доступа: чужие телефоны не показываем) */
+export const maskPhone = (phone: string) => formatPhone(phone).replace(/\d{3}-\d{2}(-\d{2})$/, '•••-••$1');
+
 /** Карточка заявки для мастера (HTML-разметка Telegram) */
-export function ownerCard(r: RequestView, tz: string) {
+export function ownerCard(r: RequestView, tz: string, opts: { mask?: boolean } = {}) {
   const e = escapeHtml;
   const lines = [
     `<b>Заявка №${r.id}</b> · ${r.source === 'site' ? 'с сайта' : 'из Telegram'}`,
     STATUS_LABEL[r.status],
     '',
     `👤 ${e(r.client.name)}`,
-    `📞 ${e(formatPhone(r.client.phone))}`,
+    `📞 ${e(opts.mask ? maskPhone(r.client.phone) : formatPhone(r.client.phone))}`,
   ];
-  if (r.client.tgUsername) lines.push(`✈️ @${e(r.client.tgUsername)}`);
-  else if (r.client.tgId) lines.push(`✈️ <a href="tg://user?id=${r.client.tgId}">написать в Telegram</a>`);
+  if (!opts.mask && r.client.tgUsername) lines.push(`✈️ @${e(r.client.tgUsername)}`);
+  if (r.status === 'CANCELLED' && r.cancelReason) {
+    lines[1] = r.cancelReason === 'expired' ? '⌛️ Бронь истекла — окно освобождено' : r.cancelReason === 'client' ? '⚪️ Отменена клиентом' : '⚪️ Отменена';
+  }
   lines.push(`🚗 ${e(r.car)}`, `🔧 ${e(serviceTitle(r.serviceId))}`);
   const part = partTitle(r.partId);
   if (part) lines.push(`🧩 Деталь: ${e(part)}`);
   if (r.description) lines.push(`📝 ${e(r.description)}`);
   lines.push('', `📅 <b>${humanDate(r.date)}, ${r.time}</b>`);
   if (r.proposedDate && r.proposedTime) lines.push(`↪️ Предложено: ${humanDate(r.proposedDate)}, ${r.proposedTime}`);
-  if (r.status === 'NEW' && r.holdUntil) lines.push(`⏳ Окно держим до ${humanInstant(new Date(r.holdUntil), tz)}`);
+  if ((r.status === 'NEW' || r.status === 'PENDING') && r.holdUntil) lines.push(`⏳ Окно держим до ${humanInstant(new Date(r.holdUntil), tz)}`);
+  if (r.status === 'REJECTED' && r.rejectReason) lines.push(`Причина: ${e(r.rejectReason)}`);
   if (r.photos) lines.push(`📷 Фото: ${r.photos}`);
   return lines.join('\n');
 }
@@ -109,12 +119,22 @@ export function ownerCard(r: RequestView, tz: string) {
 /** Кнопки под карточкой — зависят от статуса */
 export function ownerCardKeyboard(r: RequestView): InlineKeyboard | undefined {
   const id = r.id;
-  if (r.status === 'NEW' || r.status === 'PENDING') {
+  const photos = r.photos ? [{ text: `📷 Фото (${r.photos})`, callback_data: `rq:ph:${id}` }] : [];
+  if (r.status === 'NEW') {
     return {
       inline_keyboard: [
         [{ text: '✅ Подтвердить', callback_data: `rq:ok:${id}` }, { text: '❌ Отклонить', callback_data: `rq:no:${id}` }],
         [{ text: '🕒 Другое время', callback_data: `rq:mv:${id}` }, { text: '📞 Связаться', callback_data: `rq:ct:${id}` }],
-        [{ text: '📋 Подробнее', callback_data: `rq:in:${id}` }],
+        [{ text: '📋 Подробнее', callback_data: `rq:in:${id}` }, ...photos],
+      ],
+    };
+  }
+  if (r.status === 'PENDING') {
+    return {
+      inline_keyboard: [
+        [{ text: '✅ Подтвердить новое время', callback_data: `rq:ok:${id}` }],
+        [{ text: '🕒 Другое время', callback_data: `rq:mv:${id}` }, { text: '❌ Отклонить', callback_data: `rq:no:${id}` }],
+        [{ text: '📞 Связаться', callback_data: `rq:ct:${id}` }, ...photos],
       ],
     };
   }
@@ -123,8 +143,19 @@ export function ownerCardKeyboard(r: RequestView): InlineKeyboard | undefined {
       inline_keyboard: [
         [{ text: '🕒 Перенести', callback_data: `rq:mv:${id}` }, { text: '🚫 Отменить запись', callback_data: `rq:cx:${id}` }],
         [{ text: '📞 Связаться', callback_data: `rq:ct:${id}` }, { text: '🏁 Выполнена', callback_data: `rq:dn:${id}` }],
+        ...(photos.length ? [photos] : []),
       ],
     };
   }
-  return undefined;
+  if (r.status === 'CANCELLED' && r.cancelReason === 'expired') {
+    return {
+      inline_keyboard: [
+        [{ text: '✅ Подтвердить всё равно', callback_data: `rq:ok:${id}` }, { text: '🕒 Другое время', callback_data: `rq:mv:${id}` }],
+        [{ text: '📞 Связаться', callback_data: `rq:ct:${id}` }, ...photos],
+      ],
+    };
+  }
+  return photos.length || r.status !== 'COMPLETED'
+    ? { inline_keyboard: [[{ text: '📞 Связаться', callback_data: `rq:ct:${id}` }, ...photos]] }
+    : undefined;
 }

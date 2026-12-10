@@ -99,6 +99,7 @@ create table appointments (
   kind       text not null check (kind in ('booking', 'manual')),
   slot_date  date not null,
   slot_time  time not null,
+  duration_min smallint not null default 60 check (duration_min between 5 and 600),
   status     text not null check (status in ('HOLD', 'CONFIRMED', 'CANCELLED', 'COMPLETED')),
   hold_until timestamptz,
   note       text,
@@ -217,6 +218,19 @@ begin
   return n;
 end $$;
 
+-- Занято ли время пересекающейся активной записью (на случай, если мастер менял длительность окна)
+create or replace function slot_busy(p_date date, p_time time, p_duration integer, p_except_request bigint default null)
+returns boolean language sql stable as $$
+  select exists (
+    select 1 from appointments a
+     where a.slot_date = p_date
+       and (a.status = 'CONFIRMED' or (a.status = 'HOLD' and a.hold_until > now()))
+       and (p_except_request is null or a.request_id is distinct from p_except_request)
+       and a.slot_time < p_time + make_interval(mins => p_duration)
+       and p_time < a.slot_time + make_interval(mins => a.duration_min)
+  ) or exists (select 1 from day_overrides where day = p_date and not is_open)
+$$;
+
 -- ─────────────────────────────────────────────────────────────
 -- Создать заявку и забронировать окно одной операцией.
 -- Если окно занято или день закрыт — исключение slot_taken, ничего не сохраняется.
@@ -225,15 +239,13 @@ create or replace function create_booking(
   p_source text, p_name text, p_phone text, p_tg_id bigint, p_tg_username text,
   p_service text, p_part text, p_car text, p_car_make text, p_car_model text, p_car_year smallint,
   p_description text, p_date date, p_time time, p_hold_until timestamptz,
-  p_link_token text, p_ip text
+  p_link_token text, p_ip text, p_duration integer
 ) returns bigint language plpgsql as $$
 declare v_client bigint; v_req bigint;
 begin
   perform expire_holds(p_date, p_time);
 
-  if exists (select 1 from day_overrides where day = p_date and not is_open)
-     or exists (select 1 from appointments
-                 where slot_date = p_date and slot_time = p_time and status in ('HOLD', 'CONFIRMED')) then
+  if slot_busy(p_date, p_time, p_duration) then
     raise exception 'slot_taken';
   end if;
 
@@ -253,8 +265,8 @@ begin
   returning id into v_req;
 
   begin
-    insert into appointments (request_id, kind, slot_date, slot_time, status, hold_until)
-    values (v_req, 'booking', p_date, p_time, 'HOLD', p_hold_until);
+    insert into appointments (request_id, kind, slot_date, slot_time, duration_min, status, hold_until)
+    values (v_req, 'booking', p_date, p_time, p_duration, 'HOLD', p_hold_until);
   exception when unique_violation then
     raise exception 'slot_taken';
   end;
@@ -266,4 +278,175 @@ begin
   values ('owner_new_request', jsonb_build_object('request_id', v_req), now() + interval '1 minute');
 
   return v_req;
+end $$;
+
+-- ─────────────────────────────────────────────────────────────
+-- Действия мастера с заявкой. Каждое — одна атомарная операция:
+-- статус меняется только из допустимого, повторное нажатие кнопки ничего не ломает.
+-- Возвращают код результата: ok, already, bad_status, slot_taken, not_found.
+-- Клиенту ставится уведомление в очередь (client_status), если у него привязан Telegram.
+-- ─────────────────────────────────────────────────────────────
+
+create or replace function confirm_request(p_id bigint, p_duration integer)
+returns text language plpgsql as $$
+declare r requests; v_date date; v_time time; v_appt bigint;
+begin
+  select * into r from requests where id = p_id for update;
+  if not found then return 'not_found'; end if;
+  if r.status = 'CONFIRMED' then return 'already'; end if;
+  if not (r.status in ('NEW', 'PENDING') or (r.status = 'CANCELLED' and r.cancel_reason = 'expired')) then
+    return 'bad_status';
+  end if;
+  v_date := case when r.status = 'PENDING' then r.proposed_date else r.slot_date end;
+  v_time := case when r.status = 'PENDING' then r.proposed_time else r.slot_time end;
+
+  select id into v_appt from appointments
+   where request_id = p_id and status = 'HOLD' and slot_date = v_date and slot_time = v_time
+   order by id desc limit 1 for update;
+  if found then
+    update appointments set status = 'CONFIRMED', hold_until = null, updated_at = now() where id = v_appt;
+  else
+    if slot_busy(v_date, v_time, p_duration, p_id) then return 'slot_taken'; end if;
+    update appointments set status = 'CANCELLED', updated_at = now() where request_id = p_id and status = 'HOLD';
+    begin
+      insert into appointments (request_id, kind, slot_date, slot_time, duration_min, status)
+      values (p_id, 'booking', v_date, v_time, p_duration, 'CONFIRMED');
+    exception when unique_violation then return 'slot_taken';
+    end;
+  end if;
+
+  update requests set status = 'CONFIRMED', slot_date = v_date, slot_time = v_time,
+         proposed_date = null, proposed_time = null, cancel_reason = null,
+         decided_at = now(), updated_at = now()
+   where id = p_id;
+  insert into outbox (kind, payload) values ('client_status', jsonb_build_object('request_id', p_id, 'event', 'confirmed'));
+  return 'ok';
+end $$;
+
+create or replace function reject_request(p_id bigint, p_reason text)
+returns text language plpgsql as $$
+declare r requests;
+begin
+  select * into r from requests where id = p_id for update;
+  if not found then return 'not_found'; end if;
+  if r.status = 'REJECTED' then return 'already'; end if;
+  if r.status not in ('NEW', 'PENDING') then return 'bad_status'; end if;
+  update appointments set status = 'CANCELLED', updated_at = now() where request_id = p_id and status = 'HOLD';
+  update requests set status = 'REJECTED', reject_reason = p_reason, decided_at = now(), updated_at = now() where id = p_id;
+  insert into outbox (kind, payload) values ('client_status', jsonb_build_object('request_id', p_id, 'event', 'rejected'));
+  return 'ok';
+end $$;
+
+-- Предложить другое время (заявка ждёт ответа клиента) — новое окно сразу бронируется
+create or replace function propose_time(p_id bigint, p_date date, p_time time, p_duration integer, p_hold_until timestamptz)
+returns text language plpgsql as $$
+declare r requests;
+begin
+  select * into r from requests where id = p_id for update;
+  if not found then return 'not_found'; end if;
+  if not (r.status in ('NEW', 'PENDING') or (r.status = 'CANCELLED' and r.cancel_reason = 'expired')) then
+    return 'bad_status';
+  end if;
+  if slot_busy(p_date, p_time, p_duration, p_id) then return 'slot_taken'; end if;
+  update appointments set status = 'CANCELLED', updated_at = now() where request_id = p_id and status = 'HOLD';
+  begin
+    insert into appointments (request_id, kind, slot_date, slot_time, duration_min, status, hold_until)
+    values (p_id, 'booking', p_date, p_time, p_duration, 'HOLD', p_hold_until);
+  exception when unique_violation then return 'slot_taken';
+  end;
+  update requests set status = 'PENDING', proposed_date = p_date, proposed_time = p_time,
+         cancel_reason = null, updated_at = now()
+   where id = p_id;
+  insert into outbox (kind, payload) values ('client_status', jsonb_build_object('request_id', p_id, 'event', 'proposed'));
+  return 'ok';
+end $$;
+
+-- Перенести подтверждённую запись на другое время
+create or replace function reschedule_request(p_id bigint, p_date date, p_time time, p_duration integer)
+returns text language plpgsql as $$
+declare r requests;
+begin
+  select * into r from requests where id = p_id for update;
+  if not found then return 'not_found'; end if;
+  if r.status <> 'CONFIRMED' then return 'bad_status'; end if;
+  if r.slot_date = p_date and r.slot_time = p_time then return 'already'; end if;
+  if slot_busy(p_date, p_time, p_duration, p_id) then return 'slot_taken'; end if;
+  update appointments set status = 'CANCELLED', updated_at = now() where request_id = p_id and status = 'CONFIRMED';
+  begin
+    insert into appointments (request_id, kind, slot_date, slot_time, duration_min, status)
+    values (p_id, 'booking', p_date, p_time, p_duration, 'CONFIRMED');
+  exception when unique_violation then return 'slot_taken';
+  end;
+  update requests set slot_date = p_date, slot_time = p_time, reminded_at = null, updated_at = now() where id = p_id;
+  insert into outbox (kind, payload) values ('client_status', jsonb_build_object('request_id', p_id, 'event', 'moved'));
+  return 'ok';
+end $$;
+
+-- Отменить заявку или запись (мастером или клиентом)
+create or replace function cancel_request(p_id bigint, p_reason text, p_notify_client boolean default true)
+returns text language plpgsql as $$
+declare r requests;
+begin
+  select * into r from requests where id = p_id for update;
+  if not found then return 'not_found'; end if;
+  if r.status = 'CANCELLED' then return 'already'; end if;
+  if r.status not in ('NEW', 'PENDING', 'CONFIRMED') then return 'bad_status'; end if;
+  update appointments set status = 'CANCELLED', updated_at = now()
+   where request_id = p_id and status in ('HOLD', 'CONFIRMED');
+  update requests set status = 'CANCELLED', cancel_reason = p_reason, updated_at = now() where id = p_id;
+  if p_notify_client then
+    insert into outbox (kind, payload) values ('client_status', jsonb_build_object('request_id', p_id, 'event', 'cancelled'));
+  end if;
+  return 'ok';
+end $$;
+
+create or replace function complete_request(p_id bigint)
+returns text language plpgsql as $$
+declare r requests;
+begin
+  select * into r from requests where id = p_id for update;
+  if not found then return 'not_found'; end if;
+  if r.status = 'COMPLETED' then return 'already'; end if;
+  if r.status <> 'CONFIRMED' then return 'bad_status'; end if;
+  update appointments set status = 'COMPLETED', updated_at = now() where request_id = p_id and status = 'CONFIRMED';
+  update requests set status = 'COMPLETED', updated_at = now() where id = p_id;
+  return 'ok';
+end $$;
+
+-- Ручная блокировка окна мастером и её снятие
+create or replace function block_slot(p_date date, p_time time, p_duration integer, p_note text)
+returns text language plpgsql as $$
+begin
+  perform expire_holds(p_date, p_time);
+  if slot_busy(p_date, p_time, p_duration) then return 'slot_taken'; end if;
+  begin
+    insert into appointments (kind, slot_date, slot_time, duration_min, status, note)
+    values ('manual', p_date, p_time, p_duration, 'CONFIRMED', p_note);
+  exception when unique_violation then return 'slot_taken';
+  end;
+  return 'ok';
+end $$;
+
+create or replace function unblock_slot(p_date date, p_time time)
+returns text language plpgsql as $$
+declare n integer;
+begin
+  update appointments set status = 'CANCELLED', updated_at = now()
+   where kind = 'manual' and slot_date = p_date and slot_time = p_time and status = 'CONFIRMED';
+  get diagnostics n = row_count;
+  return case when n > 0 then 'ok' else 'already' end;
+end $$;
+
+-- Сделать день выходным (если на нём нет активных записей) или снова рабочим
+create or replace function set_day_open(p_date date, p_open boolean, p_open_min integer, p_close_min integer)
+returns text language plpgsql as $$
+begin
+  if not p_open and exists (
+    select 1 from appointments where slot_date = p_date and kind = 'booking'
+       and (status = 'CONFIRMED' or (status = 'HOLD' and hold_until > now()))) then
+    return 'has_bookings';
+  end if;
+  insert into day_overrides (day, is_open, open_min, close_min) values (p_date, p_open, p_open_min, p_close_min)
+  on conflict (day) do update set is_open = excluded.is_open, open_min = excluded.open_min, close_min = excluded.close_min;
+  return 'ok';
 end $$;
