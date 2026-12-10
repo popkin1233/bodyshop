@@ -1,23 +1,24 @@
-import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
+import { ArrowRight, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Send, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { partById } from '@brand/parts';
 import { schedule } from '@brand/schedule';
 import { bookingServices } from '@brand/services';
-import { site } from '@brand/site';
+import { site, telegramBotLink } from '@brand/site';
 import {
   booking, humanDate, monthShort, weekdayShort, fromISODate,
   type DayInfo, type HM, type ISODate, type Slot,
 } from '../lib/booking';
 import { useBookingIntent } from '../lib/intent';
 import { formatPhone, isValidPhone } from '../lib/phone';
+import { PHOTO_MAX, preparePhoto, type PreparedPhoto } from '../lib/photos';
 import { SectionHead } from './ui/SectionHead';
 
 const ease = [0.16, 1, 0.3, 1] as const;
 
 type Form = { name: string; phone: string; car: string; comment: string; consent: boolean };
 type Errors = Partial<Record<keyof Form | 'slot', string>>;
-type Done = { id: string; date: ISODate; time: HM; service: string; part?: string; mode: 'demo' | 'live' };
+type Done = { id: string; date: ISODate; time: HM; service: string; part?: string; mode: 'demo' | 'live'; phone: string; telegramLink?: string | null };
 
 export function Booking() {
   const intent = useBookingIntent();
@@ -34,6 +35,11 @@ export function Booking() {
   const [sending, setSending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [photos, setPhotos] = useState<PreparedPhoto[]>([]);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const honeypot = useRef<HTMLInputElement>(null);
+  const tgLink = telegramBotLink('site');
 
   const stripRef = useRef<HTMLDivElement>(null);
   const uid = useId();
@@ -82,6 +88,31 @@ export function Booking() {
     return e;
   };
 
+  const addPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setPhotoError(null);
+    const room = PHOTO_MAX - photos.length;
+    const list = Array.from(files).slice(0, room);
+    if (files.length > room) setPhotoError(`Можно приложить до ${PHOTO_MAX} фото`);
+    setPhotoBusy(true);
+    const ready: PreparedPhoto[] = [];
+    for (const f of list) {
+      try {
+        ready.push(await preparePhoto(f));
+      } catch {
+        setPhotoError('Не получилось открыть фото. Подойдут JPG и PNG — на iPhone можно сделать скриншот снимка.');
+      }
+    }
+    setPhotos((p) => [...p, ...ready]);
+    setPhotoBusy(false);
+  };
+
+  const removePhoto = (i: number) =>
+    setPhotos((p) => {
+      URL.revokeObjectURL(p[i].url);
+      return p.filter((_, j) => j !== i);
+    });
+
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     setServerError(null);
@@ -96,15 +127,19 @@ export function Booking() {
     const res = await booking.submit({
       serviceId, partId, date: date!, time: time!,
       name: form.name.trim(), phone: form.phone, car: form.car.trim(), comment: form.comment.trim(),
+      photos: photos.map((p) => p.blob), website: honeypot.current?.value ?? '',
     });
     setSending(false);
     if (res.ok) {
       setDone({
-        id: res.id, date: date!, time: time!, mode: res.mode,
+        id: res.id, date: date!, time: time!, mode: res.mode, phone: form.phone, telegramLink: res.telegramLink,
         service: bookingServices.find((s) => s.id === serviceId)?.title ?? '',
         part: partId ? partById[partId]?.title : undefined,
       });
       setForm({ name: '', phone: '', car: '', comment: '', consent: false });
+      photos.forEach((p) => URL.revokeObjectURL(p.url));
+      setPhotos([]);
+      setPhotoError(null);
       setTime(null);
       loadDays();
       loadSlots(date!);
@@ -281,12 +316,22 @@ export function Booking() {
                     </>
                   ) : (
                     <>
-                      <h3 className="h3 mt-8 text-[30px]">Заявка принята</h3>
-                      <p className="mt-4 text-[15px] leading-relaxed text-ink-2">Мастер перезвонит в течение 30 минут в рабочее время, чтобы подтвердить запись.</p>
+                      <h3 className="h3 mt-8 text-[30px]">Заявка №{done.id} отправлена</h3>
+                      <p className="mt-4 text-[15px] leading-relaxed text-ink-2">
+                        Это ещё <strong className="font-medium text-ink">не подтверждённая запись</strong>: окно держим за вами, пока мастер не подтвердит время. Мы позвоним на номер <span className="num whitespace-nowrap text-ink">{done.phone}</span>.
+                      </p>
+                      {done.telegramLink && (
+                        <>
+                          <a href={done.telegramLink} target="_blank" rel="noopener noreferrer" className="btn btn-primary mt-6 w-full">
+                            <Send size={17} strokeWidth={1.75} /> Получать статус в Telegram
+                          </a>
+                          <p className="mt-3 text-[13px] text-ink-3">Подтверждение придёт в Telegram, как только мастер его нажмёт.</p>
+                        </>
+                      )}
                     </>
                   )}
                   <dl className="mt-8 border-t border-line text-[15px]">
-                    <Row k="Номер" v={done.id} mono />
+                    <Row k="Номер" v={done.mode === 'live' ? `№${done.id}` : done.id} mono />
                     <Row k="Когда" v={`${humanDate(done.date)}, ${done.time}`} />
                     <Row k="Услуга" v={done.service} />
                     {done.part && <Row k="Деталь" v={done.part} />}
@@ -322,6 +367,34 @@ export function Booking() {
                       <Field id={`${uid}-comment`} label="Что случилось" hint="необязательно">
                         <textarea id={`${uid}-comment`} className="field" rows={3} placeholder="Опишите повреждение: где, какого размера, было ли ДТП" value={form.comment} onChange={(e) => set('comment', e.target.value)} />
                       </Field>
+                      <div>
+                        <p className="label flex justify-between pt-3">
+                          <span>Фото повреждения</span>
+                          <span className="normal-case tracking-normal">необязательно, до {PHOTO_MAX}</span>
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {photos.map((p, i) => (
+                            <div key={p.url} className="relative h-[72px] w-[72px] overflow-hidden border border-line-2">
+                              <img src={p.url} alt={`Фото ${i + 1}`} className="h-full w-full object-cover" />
+                              <button type="button" onClick={() => removePhoto(i)} aria-label={`Убрать фото ${i + 1}`} className="absolute right-0 top-0 grid h-7 w-7 place-items-center bg-bg/80 text-ink hover:text-red-hi">
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ))}
+                          {photos.length < PHOTO_MAX && (
+                            <label className={`flex h-[72px] cursor-pointer items-center gap-2 border border-dashed border-line-2 px-4 text-[14px] text-ink-2 transition-colors hover:border-gold hover:text-ink ${photos.length ? 'w-[72px] justify-center px-0' : ''}`}>
+                              {photoBusy ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} strokeWidth={1.5} />}
+                              {!photos.length && <span>Добавить фото</span>}
+                              <input type="file" accept="image/*" multiple className="sr-only" aria-label="Добавить фото повреждения" onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+                            </label>
+                          )}
+                        </div>
+                        {photoError && <p className="mt-2 text-[13px] text-red-hi">{photoError}</p>}
+                      </div>
+                      {/* Ловушка для спам-ботов: люди это поле не видят и не заполняют */}
+                      <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
+                        <label>Сайт<input ref={honeypot} name="website" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
+                      </div>
                     </div>
 
                     <label className="mt-6 flex cursor-pointer items-start gap-3 text-[13.5px] leading-snug text-ink-2">
@@ -352,7 +425,7 @@ export function Booking() {
                             <span className="text-ink-2"> · {bookingServices.find((s) => s.id === serviceId)?.title}</span>
                           </>
                         ) : (
-                          <span className="text-ink-3">Выберите дату и время слева</span>
+                          <span className="text-ink-3">Выберите дату и время</span>
                         )}
                       </p>
                     </div>
@@ -374,6 +447,11 @@ export function Booking() {
                         </>
                       )}
                     </button>
+                    {tgLink && (
+                      <a href={tgLink} target="_blank" rel="noopener noreferrer" className="btn btn-ghost mt-3 w-full">
+                        <Send size={17} strokeWidth={1.75} /> Записаться через Telegram
+                      </a>
+                    )}
                     <p className="mt-4 text-center text-[13px] text-ink-3">
                       Или позвоните: <a href={site.contacts.phoneHref} className="num text-ink-2 hover:text-ink">{site.contacts.phone}</a>
                     </p>

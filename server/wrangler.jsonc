@@ -1,0 +1,19 @@
+// Настройки сервера на Cloudflare Workers.
+// Секреты (токены ботов, адрес базы) сюда НЕ пишутся — они задаются командой
+// `npx wrangler secret put ИМЯ` или в панели Cloudflare (см. server/README.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bodyshop-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Раз в минуту: снять просроченные брони, дослать уведомления, напоминания
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true },
+  "vars": {
+    // С каких адресов сайт может обращаться к серверу (через запятую)
+    "ALLOWED_ORIGINS": "https://popkin1233.github.io,http://localhost:5180,http://localhost:5181",
+    // Username клиентского бота без @ — для ссылок «получать статус в Telegram»
+    "CLIENT_BOT_USERNAME": ""
+  }
+}

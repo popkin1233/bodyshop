@@ -30,3 +30,8 @@ photos-src/
 !.env.example
 .claude/
 .taste-skill/
+
+# Сервер
+server/node_modules/
+server/.dev.vars
+server/.wrangler/

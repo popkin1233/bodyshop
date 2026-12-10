@@ -1,4 +1,4 @@
-import { schedule } from './schedule';
+import { schedule } from './schedule.ts';
 
 /** Часы работы для сайта — считаются из расписания (brand/schedule.ts), чтобы не расходились с записью */
 function hoursFromSchedule() {
@@ -20,6 +20,12 @@ function hoursFromSchedule() {
   }));
 }
 
+/** Username клиентского Telegram-бота без @. Пусто — кнопки «через Telegram» на сайте скрыты. */
+const clientBot = '';
+
+/** Ссылка на клиентского бота; from — откуда пришёл человек (видно в статистике бота) */
+export const telegramBotLink = (from: string) => (clientBot ? `https://t.me/${clientBot}?start=${from}` : null);
+
 /**
  * Бренд, контакты и навигация.
  * ДЕМО: всё ниже — временные значения. Для реального клиента меняется только этот файл.
@@ -37,8 +43,8 @@ export const site = {
   contacts: {
     phone: '+7 900 000-00-00',
     phoneHref: 'tel:+79000000000',
-    telegram: 'https://t.me/',
-    telegramLabel: '@ваш_сервис',
+    telegram: telegramBotLink('contacts') ?? 'https://t.me/',
+    telegramLabel: clientBot ? `@${clientBot}` : '@ваш_сервис',
     whatsapp: 'https://wa.me/79000000000',
     email: 'hello@example.ru',
     address: 'Москва, Промышленная улица',

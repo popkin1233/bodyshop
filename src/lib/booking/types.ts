@@ -17,15 +17,19 @@ export type BookingRequest = {
   phone: string;
   car: string;
   comment: string;
+  /** Фото повреждений, уже сжатые в браузере (до 5) */
+  photos?: Blob[];
+  /** Поле-ловушка для спам-ботов: у людей всегда пустое */
+  website?: string;
 };
 
 export type BookingResult =
-  | { ok: true; id: string; mode: 'demo' | 'live' }
-  | { ok: false; reason: 'slot_taken' | 'validation' | 'network' | 'not_configured'; message: string };
+  | { ok: true; id: string; mode: 'demo' | 'live'; telegramLink?: string | null }
+  | { ok: false; reason: 'slot_taken' | 'validation' | 'network' | 'not_configured' | 'rate_limited'; message: string };
 
 /**
  * Источник расписания и приёмник заявок.
- * demo — тестовое расписание в браузере; api — сервер (Vercel Functions + БД).
+ * demo — тестовое расписание в браузере; api — сервер (server/, Cloudflare Workers + PostgreSQL).
  * Защита от двойной записи — на сервере: уникальный индекс на (date, time) и
  * транзакционная вставка; клиент обязан обработать ответ slot_taken.
  */

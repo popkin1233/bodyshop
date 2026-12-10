@@ -1,0 +1,7 @@
+# Для `npm run dev` (wrangler dev) — скопировать в .dev.vars и заполнить. Файл .dev.vars в git не попадает.
+DATABASE_URL=
+OWNER_BOT_TOKEN=
+CLIENT_BOT_TOKEN=
+OWNER_IDS=
+WEBHOOK_SECRET=
+DEMO_CODE=

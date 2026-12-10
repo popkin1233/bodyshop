@@ -1,4 +1,4 @@
-import type { PhotoKey } from './media';
+import type { PhotoKey } from './media.ts';
 
 export type Service = {
   id: string;

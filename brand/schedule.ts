@@ -4,6 +4,8 @@
  * В рабочем режиме расписание отдаёт сервер (см. src/lib/booking).
  */
 export const schedule = {
+  /** Часовой пояс мастерской (список: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) */
+  timezone: 'Europe/Moscow',
   /** Сколько дней вперёд можно записаться */
   daysAhead: 21,
   /** Длительность окна, минут */
@@ -20,6 +22,10 @@ export const schedule = {
   } as Record<number, { from: number; to: number } | null>,
   /** Минимум минут до начала окна, чтобы его можно было выбрать */
   leadMinutes: 60,
+  /** Сколько рабочих часов держать окно за неподтверждённой заявкой (ночь и выходные не считаются) */
+  holdWorkingHours: 8,
+  /** Во сколько накануне визита клиенту приходит напоминание */
+  reminderTime: '18:00',
   /** Доля занятых окон в демо-режиме */
   demoBusyShare: 0.42,
 };
