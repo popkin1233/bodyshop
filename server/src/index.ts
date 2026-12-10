@@ -42,8 +42,17 @@ export default {
 async function route(req: Request, url: URL, db: Db, env: Env, ctx: ExecutionContext): Promise<Response> {
   const p = url.pathname;
   if (req.method === 'GET' && p === '/api/health') {
-    await db.query('select 1');
-    return Response.json({ ok: true });
+    // Без секретов: только «настроены ли боты» и время последней ошибки — для проверки после деплоя
+    const rows = await db.query<{ key: string }>(`select key from settings where key in ('tgSetup_owner', 'tgSetup_client')`);
+    const [err] = await db.query<{ at: string | null; source: string | null }>(
+      `select max(created_at)::text as at, (array_agg(source order by created_at desc))[1] as source
+         from event_log where level = 'error' and created_at > now() - interval '1 hour'`,
+    );
+    return Response.json({
+      ok: true,
+      bots: { owner: rows.some((r) => r.key === 'tgSetup_owner'), client: rows.some((r) => r.key === 'tgSetup_client') },
+      lastError: err?.at ? { at: err.at, source: err.source } : null,
+    });
   }
   if (req.method === 'GET' && p === '/api/slots') return getSlots(req, db);
   if (req.method === 'POST' && p === '/api/bookings') return postBooking(req, db, env, ctx);
