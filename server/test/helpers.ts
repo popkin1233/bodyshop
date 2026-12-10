@@ -25,6 +25,10 @@ export function fakeTelegram() {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith('https://tg.test/')) return realFetch(input, init);
+    if (url.startsWith('https://tg.test/file/')) {
+      calls.push({ token: new URL(url).pathname.split('/')[2].slice(3), method: 'download', body: {}, files: 0 });
+      return new Response(tinyJpeg);
+    }
     const [, botPart, method] = new URL(url).pathname.split('/');
     let body: Record<string, unknown> = {};
     let files = 0;
@@ -40,6 +44,7 @@ export function fakeTelegram() {
       const media = body.media as unknown[];
       return Response.json({ ok: true, result: media.map((_, i) => ({ message_id: ++msgId, photo: [{ file_id: `small${i}` }, { file_id: `owner-file-${msgId}` }] })) });
     }
+    if (method === 'getFile') return Response.json({ ok: true, result: { file_id: body.file_id, file_path: `photos/${body.file_id}.jpg` } });
     return Response.json({ ok: true, result: { message_id: ++msgId } });
   }) as typeof fetch;
   return {

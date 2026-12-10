@@ -100,8 +100,7 @@ async function onMessage(c: Ctx, m: TgMessage) {
 /** Кому ответить, если мастер ответил на сообщение в чате */
 async function replyTarget(c: Ctx, messageId: number) {
   const [q] = await c.db.query<{ tg: string; rid: string | null }>(
-    `select client_tg_id::text as tg, request_id::text as rid from messages
-      where owner_chat_id = $1 and owner_message_id = $2 order by id desc limit 1`,
+    `select client_tg_id::text as tg, request_id::text as rid from owner_copies where chat_id = $1 and message_id = $2`,
     [c.chatId, messageId],
   );
   if (q) return { clientTgId: Number(q.tg), requestId: q.rid ? Number(q.rid) : null };
@@ -146,6 +145,7 @@ async function onCallback(c: Ctx, cb: TgCallback) {
   switch (head) {
     case 'rq': return requestAction(c, cb, rest[0], Number(rest[1]));
     case 'rqr': return rejectWithReason(c, cb, Number(rest[0]), rest[1]);
+    case 'qa': return answerClient(c, cb, Number(rest[0]));
     case 'pdp': return answerThen(c, cb, null, async () => msgId && edit(c, msgId, await pickDateView(c.db, Number(rest[0]), Number(rest[1]))));
     case 'pd': return answerThen(c, cb, null, async () => msgId && edit(c, msgId, await pickTimeView(c.db, Number(rest[0]), unpackDate(rest[1]))));
     case 'pt': return pickedTime(c, cb, Number(rest[0]), unpackDate(rest[1]), unpackTime(rest[2]));
@@ -274,6 +274,14 @@ async function requestAction(c: Ctx, cb: TgCallback, act: string, id: number) {
       return report(c, await complete(c.db, c.env, id), `🏁 Заявка №${id} выполнена`, id, cb.id);
   }
   return answerCallback(c.token, cb.id);
+}
+
+/** «Ответить» под вопросом клиента */
+async function answerClient(c: Ctx, cb: TgCallback, clientTgId: number) {
+  await answerCallback(c.token, cb.id);
+  const [u] = await c.db.query<{ first_name: string | null }>(`select first_name from telegram_users where bot = 'client' and tg_id = $1`, [clientTgId]);
+  await setState(c.db, 'owner', c.userId, { await: 'write', clientTgId });
+  return send(c, `✍️ Напишите ответ${u?.first_name ? ` для ${escapeHtml(u.first_name)}` : ''} — я перешлю его в клиентский бот.\n<i>Можно и просто ответить (reply) на сообщение клиента.</i>`);
 }
 
 async function rejectWithReason(c: Ctx, cb: TgCallback, id: number, key: string) {

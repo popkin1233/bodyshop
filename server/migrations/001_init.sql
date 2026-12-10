@@ -139,6 +139,16 @@ create table messages (
 );
 create index messages_owner_msg on messages (owner_chat_id, owner_message_id);
 
+-- Копии сообщений клиента у каждого администратора: по ним находим клиента, когда мастер отвечает (reply)
+create table owner_copies (
+  chat_id       bigint not null,
+  message_id    integer not null,
+  client_tg_id  bigint not null,
+  request_id    bigint references requests (id),
+  created_at    timestamptz not null default now(),
+  primary key (chat_id, message_id)
+);
+
 -- Очередь уведомлений: пишется вместе с заявкой, отправляется с повторами
 create table outbox (
   id         bigserial primary key,

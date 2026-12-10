@@ -102,7 +102,7 @@ export function ownerCard(r: RequestView, tz: string, opts: { mask?: boolean } =
   ];
   if (!opts.mask && r.client.tgUsername) lines.push(`✈️ @${e(r.client.tgUsername)}`);
   if (r.status === 'CANCELLED' && r.cancelReason) {
-    lines[1] = r.cancelReason === 'expired' ? '⌛️ Бронь истекла — окно освобождено' : r.cancelReason === 'client' ? '⚪️ Отменена клиентом' : '⚪️ Отменена';
+    lines[1] = r.cancelReason === 'expired' ? '⌛️ Бронь истекла — окно освобождено' : r.cancelReason === 'client' ? '⚪️ Отменена клиентом' : r.cancelReason === 'declined' ? '⚪️ Клиент отказался от предложенного времени' : '⚪️ Отменена';
   }
   lines.push(`🚗 ${e(r.car)}`, `🔧 ${e(serviceTitle(r.serviceId))}`);
   const part = partTitle(r.partId);

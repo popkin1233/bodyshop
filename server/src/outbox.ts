@@ -1,5 +1,5 @@
 import { ownerRecipients } from './admins.ts';
-import { fromBase64 } from './bytes.ts';
+import { fromBase64, toBase64 } from './bytes.ts';
 import type { Db } from './db.ts';
 import type { Env } from './env.ts';
 import { log } from './log.ts';
@@ -7,7 +7,7 @@ import { getRequest, ownerCard, ownerCardKeyboard } from './requests.ts';
 import { refreshCards } from './actions.ts';
 import { hoursFor, isQuiet, loadOverrides, loadSettings, loadWeek } from './schedule.ts';
 import { roleOf } from './tgusers.ts';
-import { sendMessage, sendPhotos, TgError, type InlineKeyboard } from './telegram.ts';
+import { downloadFile, escapeHtml, sendMessage, sendPhotos, TgError, type InlineKeyboard } from './telegram.ts';
 import { addDays, hmToMin, humanDate, zoned } from './time.ts';
 
 /**
@@ -90,6 +90,10 @@ async function handle(db: Db, env: Env, job: Job) {
       const quiet = isQuiet(await loadSettings(db), new Date());
       return void (await sendMessage(ownerToken(env), Number(p.chat_id), String(p.text), p.keyboard as InlineKeyboard | undefined, { silent: quiet }));
     }
+    case 'owner_question':
+      return fanOutToOwners(db, env, 'owner_question_copy', { ...p });
+    case 'owner_question_copy':
+      return sendQuestionCopy(db, env, p);
     case 'client_status':
       return clientStatus(db, env, Number(p.request_id), String(p.event));
     case 'client_text':
@@ -124,11 +128,17 @@ async function sendOwnerCard(db: Db, env: Env, requestId: number, chatId: number
   const r = await getRequest(db, requestId);
   if (!r) throw new Error(`заявка ${requestId} не найдена`);
 
-  const photos = await db.query<{ id: string; mime: string; owner_file_id: string | null; b64: string | null }>(
-    `select id::text, mime, owner_file_id, case when owner_file_id is null then encode(bytes, 'base64') end as b64
+  const photos = await db.query<{ id: string; mime: string; owner_file_id: string | null; b64: string | null; client_file_id: string | null }>(
+    `select id::text, mime, owner_file_id, client_file_id, case when owner_file_id is null then encode(bytes, 'base64') end as b64
        from request_photos where request_id = $1 order by id limit 10`,
     [requestId],
   );
+  // Фото из клиентского бота: file_id другого бота не подходит — скачиваем и загружаем заново
+  for (const ph of photos) {
+    if (!ph.owner_file_id && !ph.b64 && ph.client_file_id && env.CLIENT_BOT_TOKEN) {
+      ph.b64 = toBase64(await downloadFile(env.CLIENT_BOT_TOKEN, ph.client_file_id));
+    }
+  }
   const settings = await loadSettings(db);
   const silent = isQuiet(settings, new Date());
   const mask = (await roleOf(db, env, chatId)) === 'demo' && r.client.tgId !== chatId;
@@ -274,4 +284,42 @@ export async function dailyJobs(db: Db, env: Env, now: Date) {
       }
     }
   }
+}
+
+/**
+ * Вопрос или просьба клиента — владельцу. Под сообщением кнопка «Ответить»,
+ * а ещё можно просто ответить (reply): копия запоминается в owner_copies.
+ */
+async function sendQuestionCopy(db: Db, env: Env, p: Record<string, unknown>) {
+  const token = ownerToken(env);
+  const chatId = Number(p.chat_id);
+  const clientTgId = Number(p.client_tg_id);
+  const [u] = await db.query<{ first_name: string | null; last_name: string | null; username: string | null; name: string | null; phone: string | null }>(
+    `select tu.first_name, tu.last_name, tu.username, c.name, c.phone
+       from telegram_users tu left join clients c on c.tg_user_id = tu.tg_id
+      where tu.bot = 'client' and tu.tg_id = $1 order by c.updated_at desc nulls last limit 1`,
+    [clientTgId],
+  );
+  const demo = (await roleOf(db, env, chatId)) === 'demo' && chatId !== clientTgId;
+  const who = [
+    `👤 <b>${escapeHtml(u?.name || [u?.first_name, u?.last_name].filter(Boolean).join(' ') || 'Клиент')}</b>`,
+    u?.username && !demo ? `@${escapeHtml(u.username)}` : '',
+  ].filter(Boolean).join(' · ');
+  const phone = u?.phone ? (demo ? `📞 +${u.phone.slice(0, 2)}•••••${u.phone.slice(-2)}` : `📞 +${u.phone}`) : '';
+  const head = p.kind === 'callback' ? '📞 <b>Просит перезвонить</b>' : '💬 <b>Вопрос из клиентского бота</b>';
+  const body = p.text ? `\n\n${escapeHtml(String(p.text))}` : '';
+  const text = [head, who, phone].filter(Boolean).join('\n') + body + '\n\n<i>Ответьте на это сообщение (reply) — ответ уйдёт клиенту.</i>';
+  const keyboard: InlineKeyboard = { inline_keyboard: [[{ text: '✉️ Ответить', callback_data: `qa:${clientTgId}` }]] };
+  const silent = isQuiet(await loadSettings(db), new Date());
+
+  const fileIds = (p.photos as string[] | undefined) ?? [];
+  const remember = async (messageId: number) =>
+    db.query(`insert into owner_copies (chat_id, message_id, client_tg_id) values ($1, $2, $3) on conflict do nothing`, [chatId, messageId, clientTgId]);
+  if (fileIds.length && env.CLIENT_BOT_TOKEN) {
+    const photos = [];
+    for (const f of fileIds.slice(0, 5)) photos.push({ bytes: await downloadFile(env.CLIENT_BOT_TOKEN, f), mime: 'image/jpeg' });
+    await sendPhotos(token, chatId, photos, undefined, { silent });
+  }
+  const msg = await sendMessage(token, chatId, text, keyboard, { silent });
+  await remember(msg.message_id);
 }
